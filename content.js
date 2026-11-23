@@ -102,20 +102,50 @@
         existing?.remove();
         const notice = document.createElement("div");
         notice.id = "seo-collector-shortcut-notice";
-        notice.textContent = message;
+        notice.setAttribute("role", "status");
+        const dark = window.matchMedia?.("(prefers-color-scheme: dark)").matches;
+        const dot = document.createElement("span");
+        Object.assign(dot.style, {
+            flex: "none",
+            width: "8px",
+            height: "8px",
+            borderRadius: "50%",
+            background: dark ? "#0e7a4f" : "#3cc48a",
+            boxShadow: `0 0 0 3px ${dark ? "rgba(14,122,79,.18)" : "rgba(60,196,138,.22)"}`
+        });
+        const text = document.createElement("span");
+        text.textContent = message;
+        notice.append(dot, text);
         Object.assign(notice.style, {
+            all: "initial",
             position: "fixed",
-            right: "16px",
-            bottom: "16px",
+            right: "20px",
+            bottom: "20px",
             zIndex: "2147483647",
-            padding: "9px 13px",
-            borderRadius: "7px",
-            background: "#17243a",
-            color: "#fff",
-            font: "600 12px -apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif",
-            boxShadow: "0 4px 16px rgba(15,23,42,.24)"
+            display: "flex",
+            alignItems: "center",
+            gap: "10px",
+            maxWidth: "min(360px, calc(100vw - 40px))",
+            padding: "11px 16px 11px 14px",
+            borderRadius: "12px",
+            background: dark ? "#e9ecf0" : "#141820",
+            color: dark ? "#141820" : "#ffffff",
+            font: "600 13px/1.4 'Segoe UI Variable Text','Segoe UI',-apple-system,BlinkMacSystemFont,system-ui,sans-serif",
+            letterSpacing: "0",
+            boxShadow: "0 12px 32px rgba(20,24,32,.28), 0 0 0 1px rgba(255,255,255,.06)",
+            pointerEvents: "none"
         });
         document.documentElement.appendChild(notice);
+        const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+        if (!reduce && notice.animate) {
+            notice.animate([
+                { opacity: 0, transform: "translateY(8px) scale(.98)" },
+                { opacity: 1, transform: "none" }
+            ], { duration: 220, easing: "cubic-bezier(.2,.7,.2,1)" });
+            window.setTimeout(() => {
+                notice.animate([{ opacity: 1 }, { opacity: 0, transform: "translateY(4px)" }], { duration: 180, easing: "ease-in", fill: "forwards" });
+            }, 2020);
+        }
         window.setTimeout(() => notice.remove(), 2200);
     }
 

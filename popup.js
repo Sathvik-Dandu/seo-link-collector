@@ -627,7 +627,7 @@ function animateShuffle() {
 bulkToggleBtn.addEventListener("click", () => {
     bulkPanel.hidden = !bulkPanel.hidden;
     bulkToggleBtn.setAttribute("aria-expanded", String(!bulkPanel.hidden));
-    bulkToggleBtn.textContent = bulkPanel.hidden ? "Bulk Add" : "Close Bulk Add";
+    bulkToggleBtn.textContent = bulkPanel.hidden ? "Bulk Add" : "Close";
     if (!bulkPanel.hidden) bulkInput.focus();
 });
 
