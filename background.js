@@ -2,6 +2,7 @@ const STORAGE_KEY = "seoCollectorItems";
 const SHUFFLE_STATE_KEY = "seoCollectorShuffleState";
 const UNDO_KEY = "seoCollectorClearUndo";
 const UNDO_TTL_MS = 120_000;
+const MAX_SHUFFLE_HISTORY = 10;
 const UNDO_ALARM = "seoCollectorClearUndoExpiry";
 let addQueue = Promise.resolve();
 
@@ -202,7 +203,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
             const next = order.map(id => byId.get(id)).filter(Boolean);
             const included = new Set(next.map(item => item.id));
             next.push(...items.filter(item => !included.has(item.id)));
+            const stored = await chrome.storage.local.get(SHUFFLE_STATE_KEY);
+            const history = normalizeShuffleHistory(stored[SHUFFLE_STATE_KEY]?.history);
+            if (!hasSameOrder(items, next)) history.push(items.map(item => item.id));
             const shuffleState = {
+                history: history.slice(-MAX_SHUFFLE_HISTORY),
                 lastOrderIds: next.map(item => item.id),
                 lastMode: ["quick", "smart", "again"].includes(message.mode) ? message.mode : "quick",
                 shuffledAt: Date.now()
@@ -212,7 +217,24 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
                 [SHUFFLE_STATE_KEY]: shuffleState
             });
 
-            return { items: next };
+            return { items: next, shuffleHistory: shuffleState.history };
+        }
+        if (message.type === "seoCollector:undoShuffle") {
+            const stored = await chrome.storage.local.get(SHUFFLE_STATE_KEY);
+            const state = stored[SHUFFLE_STATE_KEY] || {};
+            const history = normalizeShuffleHistory(state.history);
+            // Skip saved orders that no longer change anything, e.g. after links were deleted.
+            while (history.length) {
+                const next = applySavedOrder(items, history.pop());
+                if (hasSameOrder(items, next)) continue;
+                await chrome.storage.local.set({
+                    [STORAGE_KEY]: next,
+                    [SHUFFLE_STATE_KEY]: { ...state, history, lastOrderIds: next.map(item => item.id) }
+                });
+                return { restored: true, items: next, shuffleHistory: history };
+            }
+            await chrome.storage.local.set({ [SHUFFLE_STATE_KEY]: { ...state, history } });
+            return { restored: false, items, shuffleHistory: history };
         }
         throw new Error("Unsupported collection operation");
     }).then(sendResponse, error => {
@@ -281,6 +303,26 @@ async function clearUndoExpiry() {
     } catch (error) {
         console.error("Unable to clear undo-backup alarm:", error);
     }
+}
+
+function normalizeShuffleHistory(value) {
+    return Array.isArray(value) ? value.filter(Array.isArray) : [];
+}
+
+// Reorder items to match saved IDs. Deleted links are ignored and links added later stay at the end.
+function applySavedOrder(items, orderIds) {
+    const byId = new Map(items.map(item => [item.id, item]));
+    const ordered = [];
+    for (const id of orderIds) {
+        if (!byId.has(id)) continue;
+        ordered.push(byId.get(id));
+        byId.delete(id);
+    }
+    return [...ordered, ...byId.values()];
+}
+
+function hasSameOrder(left, right) {
+    return left.length === right.length && left.every((item, index) => item.id === right[index].id);
 }
 
 function normalizeStoredItems(value) {

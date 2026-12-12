@@ -13,6 +13,7 @@ const copyAllBtn = document.getElementById("copyAllBtn");
 const copyClearBtn = document.getElementById("copyClearBtn");
 const clearAllBtn = document.getElementById("clearAllBtn");
 const randomizeBtn = document.getElementById("randomizeBtn");
+const undoShuffleBtn = document.getElementById("undoShuffleBtn");
 const shuffleMode = document.getElementById("shuffleMode");
 const copySelectedBtn = document.getElementById("copySelectedBtn");
 const selectAllBtn = document.getElementById("selectAllBtn");
@@ -62,6 +63,7 @@ let undoExpiryTimer;
 let undoCountdownTimer;
 let undoToken;
 let clearInProgress = false;
+let shuffleHistory = [];
 const app = document.querySelector(".app");
 
 shortcutsBtn.addEventListener("click", () => {
@@ -187,7 +189,7 @@ document.addEventListener("DOMContentLoaded", initialize);
 
 async function initialize() {
     try {
-        const result = await chrome.storage.local.get([STORAGE_KEY, SETTINGS_KEY, UNDO_KEY]);
+        const result = await chrome.storage.local.get([STORAGE_KEY, SETTINGS_KEY, UNDO_KEY, SHUFFLE_STATE_KEY]);
         const undo = result[UNDO_KEY];
         if (undo && (!Number.isFinite(undo.expiresAt) || undo.expiresAt <= Date.now() || !Array.isArray(undo.items))) {
             await chrome.storage.local.remove(UNDO_KEY);
@@ -200,6 +202,7 @@ async function initialize() {
             undoToken = undo.token;
         }
         items = normalizeItems(result[STORAGE_KEY]);
+        shuffleHistory = normalizeShuffleHistory(result[SHUFFLE_STATE_KEY]?.history);
         settings = normalizeSettings(result[SETTINGS_KEY]);
         blankRowsEnabled.checked = settings.blankRowsEnabled;
         blankRowInterval.value = settings.blankRowInterval;
@@ -247,6 +250,7 @@ function render() {
     if (!items.length && clearConfirmDialog.open && !clearInProgress) clearConfirmDialog.close();
     randomizeBtn.disabled = items.length < 2;
     shuffleMode.disabled = items.length < 2;
+    undoShuffleBtn.hidden = !canUndoShuffle();
     selectedCount.textContent = `${selectedIds.size} selected`;
     copySelectedBtn.disabled = selectedIds.size === 0;
     selectAllBtn.disabled = items.length === 0 || selectedIds.size === items.length;
@@ -503,6 +507,7 @@ randomizeBtn.addEventListener("click", async () => {
             mode: selectedMode
         });
         items = response.items;
+        shuffleHistory = normalizeShuffleHistory(response.shuffleHistory);
         render();
         animateShuffle();
         showToast(selectedMode === "smart" ? "Smart shuffle complete" : "Links randomized");
@@ -511,6 +516,37 @@ randomizeBtn.addEventListener("click", async () => {
         showToast("Unable to randomize links. Try again.");
     }
 });
+
+undoShuffleBtn.addEventListener("click", async () => {
+    undoShuffleBtn.disabled = true;
+    try {
+        const response = await requestCollectionMutation("undoShuffle");
+        items = response.items;
+        shuffleHistory = normalizeShuffleHistory(response.shuffleHistory);
+        render();
+        if (response.restored) animateShuffle();
+        showToast(response.restored ? "Previous order restored" : "No shuffle to undo");
+    } catch (error) {
+        console.error("Undo shuffle error:", error);
+        showToast("Unable to undo shuffle. Try again.");
+    } finally {
+        undoShuffleBtn.disabled = false;
+        (undoShuffleBtn.hidden ? randomizeBtn : undoShuffleBtn).focus();
+    }
+});
+
+function normalizeShuffleHistory(value) {
+    return Array.isArray(value) ? value.filter(Array.isArray) : [];
+}
+
+// Offer Undo only while a saved order would still change the current list.
+function canUndoShuffle() {
+    const currentIds = new Set(items.map(item => item.id));
+    return shuffleHistory.some(order => {
+        const saved = order.filter(id => currentIds.has(id));
+        return saved.some((id, index) => items[index].id !== id);
+    });
+}
 
 function fisherYates(source) {
     const shuffled = [...source];
@@ -878,6 +914,10 @@ window.addEventListener("pagehide", clearUndoTimers);
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== "local") return;
+    if (changes[SHUFFLE_STATE_KEY]) {
+        shuffleHistory = normalizeShuffleHistory(changes[SHUFFLE_STATE_KEY].newValue?.history);
+        if (!changes[STORAGE_KEY]) render();
+    }
     if (changes[STORAGE_KEY]) {
         items = normalizeItems(changes[STORAGE_KEY].newValue);
         render();
